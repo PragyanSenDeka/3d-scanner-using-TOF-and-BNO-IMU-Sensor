@@ -1,0 +1,1789 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VL53L5CX · Point Cloud Viewer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#070b11;
+  --panel:rgba(12,18,27,.92);
+  --panel-solid:#0c121b;
+  --line:#1b2635;
+  --line-soft:#141d29;
+  --ink:#dfe8f2;
+  --muted:#7b8ca3;
+  --dim:#4f5f74;
+  --accent:#4da6ff;      /* the zone-ray blue, straight out of the scene */
+  --warm:#ffd166;        /* fitted plane */
+  --ok:#57d99a;
+  --bad:#ff6b6b;
+  --sans:"IBM Plex Sans Condensed",ui-sans-serif,system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --rail:326px;
+}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+html,body{height:100%}
+body{
+  margin:0;background:var(--bg);color:var(--ink);
+  font-family:var(--sans);font-size:14px;overflow:hidden;
+  -webkit-font-smoothing:antialiased;
+}
+canvas{display:block}
+#viewport{position:fixed;inset:0}
+
+/* ---------- shared atoms ---------- */
+.eyebrow{
+  font-size:10px;letter-spacing:.16em;text-transform:uppercase;
+  color:var(--dim);font-weight:600;
+}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.hr{height:1px;background:var(--line-soft);margin:12px 0}
+
+button{
+  font-family:var(--sans);font-size:12px;font-weight:600;letter-spacing:.06em;
+  text-transform:uppercase;color:var(--ink);background:#16202e;
+  border:1px solid var(--line);border-radius:2px;padding:7px 12px;cursor:pointer;
+  transition:background .12s,border-color .12s,color .12s;
+}
+button:hover:not(:disabled){background:#1d2937;border-color:#2c3d52}
+button:disabled{opacity:.38;cursor:not-allowed}
+button.primary{background:var(--accent);border-color:var(--accent);color:#04101f}
+button.primary:hover:not(:disabled){background:#6fb8ff;border-color:#6fb8ff}
+button.danger{color:var(--bad);border-color:#3a2430}
+button.danger:hover:not(:disabled){background:#241820}
+button:focus-visible,select:focus-visible,input:focus-visible{
+  outline:2px solid var(--accent);outline-offset:1px;
+}
+
+select{
+  font-family:var(--mono);font-size:12px;color:var(--ink);background:#111a26;
+  border:1px solid var(--line);border-radius:2px;padding:6px 8px;width:100%;
+  appearance:none;cursor:pointer;
+  background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),
+                   linear-gradient(135deg,var(--muted) 50%,transparent 50%);
+  background-position:calc(100% - 14px) 12px,calc(100% - 9px) 12px;
+  background-size:5px 5px,5px 5px;background-repeat:no-repeat;
+}
+
+input[type=range]{
+  -webkit-appearance:none;appearance:none;width:100%;height:18px;background:transparent;cursor:pointer;
+}
+input[type=range]::-webkit-slider-runnable-track{height:2px;background:var(--line)}
+input[type=range]::-moz-range-track{height:2px;background:var(--line)}
+input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;width:11px;height:11px;border-radius:50%;
+  background:var(--accent);margin-top:-4.5px;border:none;
+}
+input[type=range]::-moz-range-thumb{
+  width:11px;height:11px;border-radius:50%;background:var(--accent);border:none;
+}
+input[type=range]:disabled::-webkit-slider-thumb{background:var(--dim)}
+input[type=range]:disabled::-moz-range-thumb{background:var(--dim)}
+
+/* switch */
+.sw{display:inline-flex;align-items:center;gap:9px;cursor:pointer;user-select:none}
+.sw input{position:absolute;opacity:0;width:0;height:0}
+.sw .track{
+  width:28px;height:15px;border-radius:8px;background:#182233;
+  border:1px solid var(--line);position:relative;flex:none;transition:background .15s,border-color .15s;
+}
+.sw .track::after{
+  content:"";position:absolute;top:2px;left:2px;width:9px;height:9px;border-radius:50%;
+  background:var(--dim);transition:transform .15s,background .15s;
+}
+.sw input:checked + .track{background:#12314f;border-color:#255f96}
+.sw input:checked + .track::after{transform:translateX(13px);background:var(--accent)}
+.sw input:focus-visible + .track{outline:2px solid var(--accent);outline-offset:2px}
+.sw.off{opacity:.42;cursor:not-allowed}
+.sw span.lbl{font-size:13px}
+
+/* ---------- top-left link strip ---------- */
+#strip{
+  position:fixed;top:0;left:0;z-index:5;display:flex;align-items:stretch;
+  background:var(--panel);border-right:1px solid var(--line);border-bottom:1px solid var(--line);
+  backdrop-filter:blur(9px);
+}
+#strip .cell{padding:9px 16px;border-right:1px solid var(--line-soft);min-width:78px}
+#strip .cell:last-child{border-right:none}
+#strip .k{display:block;font-size:9px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim);font-weight:600}
+#strip .v{display:block;font-family:var(--mono);font-size:14px;margin-top:3px;line-height:1.1}
+#strip .v.ok{color:var(--ok)} #strip .v.bad{color:var(--bad)} #strip .v.idle{color:var(--dim)}
+#brand{display:flex;flex-direction:column;justify-content:center;padding:8px 18px 8px 16px;border-right:1px solid var(--line-soft)}
+#brand b{font-weight:700;font-size:15px;letter-spacing:.02em}
+#brand small{color:var(--dim);font-size:10px;letter-spacing:.14em;text-transform:uppercase}
+
+/* live dot */
+.dot{width:6px;height:6px;border-radius:50%;background:var(--dim);display:inline-block;margin-right:6px;vertical-align:1px}
+.dot.live{background:var(--ok);box-shadow:0 0 0 0 rgba(87,217,154,.6);animation:pulse 1.6s infinite}
+.dot.err{background:var(--bad)}
+@keyframes pulse{70%{box-shadow:0 0 0 6px rgba(87,217,154,0)}100%{box-shadow:0 0 0 0 rgba(87,217,154,0)}}
+
+/* ---------- right rail ---------- */
+#rail{
+  position:fixed;top:0;right:0;bottom:0;width:var(--rail);z-index:6;
+  background:var(--panel);border-left:1px solid var(--line);backdrop-filter:blur(9px);
+  display:flex;flex-direction:column;transition:transform .22s ease;
+}
+#rail.hidden{transform:translateX(100%)}
+#rail-scroll{overflow-y:auto;padding:0 0 28px}
+#rail-scroll::-webkit-scrollbar{width:8px}
+#rail-scroll::-webkit-scrollbar-thumb{background:#1c2938;border-radius:4px}
+#rail-toggle{
+  position:fixed;top:0;right:var(--rail);z-index:7;border-radius:0;border-right:none;
+  padding:9px 10px;background:var(--panel);transition:right .22s ease;
+}
+#rail.hidden ~ #rail-toggle{right:0}
+
+.sec{border-bottom:1px solid var(--line-soft);padding:14px 16px 16px}
+.sec > h2{
+  margin:0 0 12px;font-size:10px;letter-spacing:.18em;text-transform:uppercase;
+  color:var(--muted);font-weight:600;display:flex;justify-content:space-between;align-items:center;
+}
+.sec > h2 .note{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.04em;text-transform:none}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:9px 0}
+.row.stack{display:block}
+.row .name{font-size:13px;color:var(--ink)}
+.row .val{font-family:var(--mono);font-size:12px;color:var(--muted);flex:none}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.slider .head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:1px}
+.slider .head .name{font-size:13px}
+.slider .head .val{font-family:var(--mono);font-size:12px;color:var(--accent)}
+.slider.off .head .name,.slider.off .head .val{color:var(--dim)}
+.hint{font-size:11px;color:var(--dim);line-height:1.45;margin:8px 0 0}
+
+/* readouts */
+.readout{display:grid;grid-template-columns:1fr auto;gap:4px 10px;font-size:12px}
+.readout dt{color:var(--muted)}
+.readout dd{margin:0;font-family:var(--mono);text-align:right;color:var(--ink)}
+
+/* ---------- signature: the sensor's own 8x8 grid ---------- */
+#matrix-wrap{
+  border:1px solid var(--line);background:#080d14;padding:10px;
+}
+#matrix{width:100%;height:auto;display:block;image-rendering:pixelated}
+#ramp{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:9px;color:var(--dim);
+  letter-spacing:.1em;text-transform:uppercase}
+#ramp .bar{flex:1;height:3px;background:linear-gradient(90deg,#00f 0%,#0c8 50%,#f00 100%)}
+
+/* ---------- log ---------- */
+#log-wrap{
+  position:fixed;left:0;bottom:0;z-index:5;width:min(430px,calc(100vw - var(--rail) - 16px));
+  background:var(--panel);border-top:1px solid var(--line);border-right:1px solid var(--line);
+  backdrop-filter:blur(9px);
+}
+#log-head{display:flex;align-items:center;justify-content:space-between;padding:6px 10px 6px 14px;cursor:pointer}
+#log-head .eyebrow{display:flex;align-items:center;gap:8px}
+#log{
+  max-height:132px;overflow-y:auto;padding:0 14px 10px;font-family:var(--mono);font-size:11px;
+  line-height:1.65;color:var(--muted);
+}
+#log.collapsed{display:none}
+#log::-webkit-scrollbar{width:8px}
+#log::-webkit-scrollbar-thumb{background:#1c2938;border-radius:4px}
+#log div{white-space:pre-wrap;word-break:break-word}
+#log .t{color:var(--dim);margin-right:8px}
+#log .e{color:var(--bad)}
+#log .w{color:var(--warm)}
+#log .g{color:var(--ok)}
+
+/* ---------- unsupported / intro overlay ---------- */
+#gate{
+  position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;
+  background:radial-gradient(1200px 700px at 50% 40%,#0d1826 0%,#05080d 70%);
+}
+#gate .card{max-width:520px;padding:36px 38px;border:1px solid var(--line);background:var(--panel-solid)}
+#gate h1{margin:12px 0 6px;font-size:30px;font-weight:700;letter-spacing:-.01em;line-height:1.05}
+#gate p{color:var(--muted);line-height:1.6;font-size:14px;margin:10px 0}
+#gate code{font-family:var(--mono);font-size:12px;color:var(--accent);background:#0f1a27;padding:2px 5px}
+#gate .steps{list-style:none;padding:0;margin:18px 0 22px;counter-reset:s}
+#gate .steps li{
+  counter-increment:s;position:relative;padding-left:30px;margin:9px 0;color:var(--muted);
+  font-size:13px;line-height:1.5;
+}
+#gate .steps li::before{
+  content:counter(s,decimal-leading-zero);position:absolute;left:0;top:1px;
+  font-family:var(--mono);font-size:11px;color:var(--accent);
+}
+#gate .actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+
+@media (max-width:820px){
+  :root{--rail:100vw}
+  #log-wrap{width:100vw}
+  #rail-toggle{right:0}
+  #rail:not(.hidden) ~ #rail-toggle{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  *{animation-duration:.001ms !important;transition-duration:.001ms !important}
+}
+</style>
+</head>
+<body>
+
+<div id="viewport"></div>
+
+<!-- ================= top-left link strip ================= -->
+<div id="strip" hidden>
+  <div id="brand">
+    <b>VL53L5CX</b>
+    <small>8×8 ToF · BNO08x</small>
+  </div>
+  <div class="cell">
+    <span class="k">Link</span>
+    <span class="v idle" id="s-link"><span class="dot" id="s-dot"></span>Idle</span>
+  </div>
+  <div class="cell">
+    <span class="k">Frames</span>
+    <span class="v mono" id="s-fps">0.0<span style="color:var(--dim);font-size:10px"> Hz</span></span>
+  </div>
+  <div class="cell">
+    <span class="k">IMU</span>
+    <span class="v idle" id="s-imu">—</span>
+  </div>
+  <div class="cell">
+    <span class="k">Range</span>
+    <span class="v mono" id="s-range">—</span>
+  </div>
+  <div class="cell">
+    <span class="k">Valid</span>
+    <span class="v mono" id="s-valid">—</span>
+  </div>
+</div>
+
+<!-- ================= right rail ================= -->
+<aside id="rail" hidden>
+  <div id="rail-scroll">
+
+    <!-- connection -->
+    <section class="sec">
+      <h2>Serial port <span class="note" id="fw-note">—</span></h2>
+      <div class="row stack">
+        <select id="port-select" aria-label="Serial port"></select>
+      </div>
+      <div class="grid2" style="margin-top:8px">
+        <button id="btn-add">Add port</button>
+        <select id="baud-select" aria-label="Baud rate">
+          <option value="921600" selected>921600 baud</option>
+          <option value="460800">460800 baud</option>
+          <option value="230400">230400 baud</option>
+          <option value="115200">115200 baud</option>
+        </select>
+      </div>
+      <div class="grid2" style="margin-top:8px">
+        <button id="btn-connect" class="primary">Connect</button>
+        <button id="btn-disconnect" class="danger" disabled>Disconnect</button>
+      </div>
+      <p class="hint" id="conn-hint">Pick the port your ESP32 is on, then connect. Baud must match the firmware.</p>
+    </section>
+
+    <!-- signature: live zone matrix -->
+    <section class="sec">
+      <h2>Zone matrix <span class="note" id="matrix-note">8 × 8</span></h2>
+      <div id="matrix-wrap">
+        <canvas id="matrix" width="256" height="256"></canvas>
+        <div id="ramp"><span>20mm</span><span class="bar"></span><span>4m</span></div>
+      </div>
+      <dl class="readout" style="margin-top:10px">
+        <dt>Frame</dt><dd id="r-seq">—</dd>
+        <dt>Dropped</dt><dd id="r-drop">0</dd>
+        <dt>Render</dt><dd id="r-render">— fps</dd>
+      </dl>
+    </section>
+
+    <!-- view -->
+    <section class="sec">
+      <h2>View</h2>
+      <div class="row slider" id="sl-point">
+        <div style="width:100%">
+          <div class="head"><span class="name">Point size</span><span class="val" id="v-point">5.0 mm</span></div>
+          <input type="range" id="i-point" min="1" max="20" step="1" value="5">
+        </div>
+      </div>
+      <div class="row">
+        <label class="sw"><input type="checkbox" id="c-rays" checked><span class="track"></span><span class="lbl">Zone rays</span></label>
+        <label class="sw" id="w-clip"><input type="checkbox" id="c-clip" checked><span class="track"></span><span class="lbl">Clip to range</span></label>
+      </div>
+      <div class="row">
+        <label class="sw"><input type="checkbox" id="c-grid" checked><span class="track"></span><span class="lbl">Grid</span></label>
+        <label class="sw"><input type="checkbox" id="c-boards" checked><span class="track"></span><span class="lbl">Boards</span></label>
+      </div>
+      <div class="hr"></div>
+      <div class="row stack">
+        <div class="head" style="margin-bottom:6px"><span class="name">Coordinate method</span></div>
+        <select id="s-coord">
+          <option value="uniform" selected>Uniform grid</option>
+          <option value="st">ST lookup table</option>
+        </select>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <label class="sw"><input type="checkbox" id="c-imurot" checked><span class="track"></span><span class="lbl">Apply IMU rotation</span></label>
+      </div>
+      <button id="btn-reset-view" style="width:100%;margin-top:12px">Reset camera</button>
+    </section>
+
+    <!-- filter -->
+    <section class="sec">
+      <h2>Temporal filter</h2>
+      <div class="row">
+        <label class="sw"><input type="checkbox" id="c-filter"><span class="track"></span><span class="lbl">Smooth distances</span></label>
+      </div>
+      <div class="row slider off" id="sl-strength">
+        <div style="width:100%">
+          <div class="head"><span class="name">Strength</span><span class="val" id="v-strength">0.50</span></div>
+          <input type="range" id="i-strength" min="0" max="1" step="0.05" value="0.5" disabled>
+        </div>
+      </div>
+    </section>
+
+    <!-- plane -->
+    <section class="sec">
+      <h2>Plane fit <span class="note" id="n-rmse">—</span></h2>
+      <div class="row">
+        <label class="sw"><input type="checkbox" id="c-plane"><span class="track"></span><span class="lbl">Fit plane to points</span></label>
+      </div>
+      <div class="row stack">
+        <select id="s-planemethod" disabled>
+          <option value="lsq" selected>Least squares</option>
+          <option value="ransac">RANSAC</option>
+        </select>
+      </div>
+      <div class="row slider off" id="sl-ransac" hidden>
+        <div style="width:100%">
+          <div class="head"><span class="name">Inlier threshold</span><span class="val" id="v-ransac">10 mm</span></div>
+          <input type="range" id="i-ransac" min="1" max="50" step="1" value="10">
+        </div>
+      </div>
+    </section>
+
+    <!-- mapping -->
+    <section class="sec">
+      <h2>Mapping <span class="note" id="n-points">0 pts</span></h2>
+      <div class="row">
+        <label class="sw"><input type="checkbox" id="c-map"><span class="track"></span><span class="lbl">Accumulate in world space</span></label>
+      </div>
+      <div class="row slider" id="sl-voxel">
+        <div style="width:100%">
+          <div class="head"><span class="name">Voxel size</span><span class="val" id="v-voxel">10 mm</span></div>
+          <input type="range" id="i-voxel" min="5" max="50" step="5" value="10">
+        </div>
+      </div>
+      <div class="row slider" id="sl-max">
+        <div style="width:100%">
+          <div class="head"><span class="name">Point budget</span><span class="val" id="v-max">100 k</span></div>
+          <input type="range" id="i-max" min="10" max="500" step="10" value="100">
+        </div>
+      </div>
+      <button id="btn-clear-map" style="width:100%;margin-top:6px">Clear map</button>
+      <p class="hint">Mapping needs the IMU to move the sensor frame — points are placed using the orientation at capture time.</p>
+    </section>
+
+    <!-- device -->
+    <section class="sec">
+      <h2>Device</h2>
+      <div class="grid2">
+        <select id="s-res" disabled>
+          <option value="8" selected>8 × 8 zones</option>
+          <option value="4">4 × 4 zones</option>
+        </select>
+        <select id="s-hz" disabled>
+          <option value="60">60 Hz</option>
+          <option value="30">30 Hz</option>
+          <option value="15" selected>15 Hz</option>
+          <option value="10">10 Hz</option>
+          <option value="5">5 Hz</option>
+        </select>
+      </div>
+      <div class="grid2" style="margin-top:8px">
+        <button id="btn-tare" disabled>Tare IMU</button>
+        <button id="btn-stream" disabled>Pause stream</button>
+      </div>
+      <p class="hint">8×8 tops out at 15 Hz; 4×4 runs to 60 Hz and uses the uniform grid only.</p>
+    </section>
+
+  </div>
+</aside>
+<button id="rail-toggle" hidden title="Toggle panel">◧</button>
+
+<!-- ================= log ================= -->
+<div id="log-wrap" hidden>
+  <div id="log-head">
+    <span class="eyebrow"><span class="dot" id="log-dot"></span>Device log</span>
+    <span class="eyebrow" id="log-caret">HIDE</span>
+  </div>
+  <div id="log"></div>
+</div>
+
+<!-- ================= gate ================= -->
+<div id="gate">
+  <div class="card">
+    <span class="eyebrow">Time-of-flight point cloud</span>
+    <h1>VL53L5CX Viewer</h1>
+    <p id="gate-lede">Reads your ESP32 straight from the browser over Web Serial — no Python, no local server process in the middle.</p>
+    <ol class="steps" id="gate-steps">
+      <li>Flash <code>vl53l5cx_reader.ino</code> (v0.2.0) and close any other serial monitor.</li>
+      <li>Plug the board in over USB.</li>
+      <li>Choose its port and connect. The viewer asks the board to identify itself, so a wrong port or baud shows up immediately.</li>
+    </ol>
+    <div class="actions">
+      <button id="gate-start" class="primary">Choose port and connect</button>
+      <button id="gate-skip">Open viewer without a board</button>
+    </div>
+    <p class="hint" id="gate-note" style="margin-top:18px"></p>
+  </div>
+</div>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+</script>
+<script type="module">
+/* =========================================================================
+   VL53L5CX web viewer — config + math
+   Ports config.py, geometry.py and filters.py to the browser. The coordinate
+   conventions are unchanged: Z is up, the sensor looks along +Z, and the
+   VL53L5CX reports perpendicular distance rather than radial.
+   ========================================================================= */
+import * as THREE from 'three';
+
+THREE.ColorManagement.enabled = false; // keep 0-255 colors exactly as authored
+
+const VERSION = "0.2.0";               // must match FW_VERSION in the firmware
+
+const CFG = {
+  FOV_DIAGONAL_DEG: 65.0,
+  MAX_RANGE_MM: 4000,
+  MIN_RANGE_MM: 20,
+  DOWNSAMPLE_POINT_THRESHOLD: 500,
+  IMU_BOARD: {
+    worldPosition: [0, 0, 0],
+    sensorOffset: [0, 0.004, 0.0005],
+    dimensions: [0.015, 0.026, 0.001],
+    color: 0x7b3f9e,
+    yawDeg: 0,
+  },
+  TOF_BOARD: {
+    worldPosition: [0, -0.0254, 0],
+    sensorOffset: [0, 0.004, 0.0005],
+    dimensions: [0.010, 0.016, 0.001],
+    color: 0x1e7a3c,
+    yawDeg: 90,
+  },
+};
+
+/* ST-calibrated lookup tables (8x8 only).
+   Source: ST community thread on getting X/Y/Z from the VL53L5CX. These account
+   for the real lens optics, which are not uniform across the array. */
+const ST_PITCH_DEG = [
+  59.00,64.00,67.50,70.00,70.00,67.50,64.00,59.00,
+  64.00,70.00,72.90,74.90,74.90,72.90,70.00,64.00,
+  67.50,72.90,77.40,80.50,80.50,77.40,72.90,67.50,
+  70.00,74.90,80.50,85.75,85.75,80.50,74.90,70.00,
+  70.00,74.90,80.50,85.75,85.75,80.50,74.90,70.00,
+  67.50,72.90,77.40,80.50,80.50,77.40,72.90,67.50,
+  64.00,70.00,72.90,74.90,74.90,72.90,70.00,64.00,
+  59.00,64.00,67.50,70.00,70.00,67.50,64.00,59.00,
+];
+const ST_YAW_DEG = [
+  135.00,125.40,113.20, 98.13, 81.87, 66.80, 54.60, 45.00,
+  144.60,135.00,120.96,101.31, 78.69, 59.04, 45.00, 35.40,
+  156.80,149.04,135.00,108.45, 71.55, 45.00, 30.96, 23.20,
+  171.87,168.69,161.55,135.00, 45.00, 18.45, 11.31,  8.13,
+  188.13,191.31,198.45,225.00,315.00,341.55,348.69,351.87,
+  203.20,210.96,225.00,251.55,288.45,315.00,329.04,336.80,
+  215.40,225.00,239.04,258.69,281.31,300.96,315.00,324.60,
+  225.00,234.60,246.80,261.87,278.13,293.20,305.40,315.00,
+];
+
+const DEG = Math.PI / 180;
+
+/* ---------------------------------------------------------------------------
+   Zone angles. Computed once per resolution.
+   --------------------------------------------------------------------------- */
+function computeZoneAngles(res) {
+  const n = res * res;
+  const za = {
+    res, n,
+    tanX: new Float64Array(n), tanY: new Float64Array(n),
+    rayX: new Float64Array(n), rayY: new Float64Array(n), rayZ: new Float64Array(n),
+    hasST: res === 8,
+  };
+
+  // --- uniform grid: treat the array as an ideal pinhole with equal steps ---
+  const fovPerAxis = (CFG.FOV_DIAGONAL_DEG / Math.SQRT2) * DEG;
+  const step = fovPerAxis / res;
+
+  for (let i = 0; i < n; i++) {
+    const row = (i / res) | 0;
+    const col = i % res;
+    // The lens inverts the image, so both axes are flipped about the centre.
+    const colOff = (res - 1) / 2 - col;
+    const rowOff = (res - 1) / 2 - row;
+    const tx = Math.tan(colOff * step);
+    const ty = Math.tan(rowOff * step);
+    za.tanX[i] = tx;
+    za.tanY[i] = ty;
+    const norm = Math.hypot(tx, ty, 1);
+    za.rayX[i] = tx / norm;
+    za.rayY[i] = ty / norm;
+    za.rayZ[i] = 1 / norm;
+  }
+
+  // --- ST lookup table ---
+  if (za.hasST) {
+    za.stSinPitch = new Float64Array(n); za.stCosPitch = new Float64Array(n);
+    za.stSinYaw = new Float64Array(n);   za.stCosYaw = new Float64Array(n);
+    za.stRayX = new Float64Array(n);     za.stRayY = new Float64Array(n);
+    za.stRayZ = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const p = ST_PITCH_DEG[i] * DEG, y = ST_YAW_DEG[i] * DEG;
+      const sp = Math.sin(p), cp = Math.cos(p), sy = Math.sin(y), cy = Math.cos(y);
+      za.stSinPitch[i] = sp; za.stCosPitch[i] = cp;
+      za.stSinYaw[i] = sy;   za.stCosYaw[i] = cy;
+      // X is negated to match the lens-flip convention used everywhere else.
+      let rx = -cy * cp, ry = sy * cp, rz = sp;
+      const m = Math.hypot(rx, ry, rz);
+      za.stRayX[i] = rx / m; za.stRayY[i] = ry / m; za.stRayZ[i] = rz / m;
+    }
+  }
+  return za;
+}
+
+/* Distances (mm) -> sensor-local XYZ (m), written into a flat Float32Array. */
+function distancesToPoints(distances, za, method, out) {
+  const st = method === 'st' && za.hasST;
+  for (let i = 0, o = 0; i < za.n; i++, o += 3) {
+    const zm = distances[i] / 1000;
+    if (st) {
+      // Perpendicular distance -> hypotenuse, then project with pitch/yaw.
+      const hyp = zm / za.stSinPitch[i];
+      out[o]     = -za.stCosYaw[i] * za.stCosPitch[i] * hyp;
+      out[o + 1] =  za.stSinYaw[i] * za.stCosPitch[i] * hyp;
+      out[o + 2] =  zm;
+    } else {
+      out[o]     = zm * za.tanX[i];
+      out[o + 1] = zm * za.tanY[i];
+      out[o + 2] = zm;
+    }
+  }
+  return out;
+}
+
+/* Blue (near) -> red (far); grey for anything the sensor did not trust. */
+function computeColors(distances, status, out) {
+  const span = CFG.MAX_RANGE_MM - CFG.MIN_RANGE_MM;
+  for (let i = 0, o = 0; i < distances.length; i++, o += 3) {
+    const d = distances[i];
+    const t = Math.min(1, Math.max(0, (d - CFG.MIN_RANGE_MM) / span));
+    if (status[i] === 5 && d >= CFG.MIN_RANGE_MM) {
+      out[o]     = (t * 255) | 0;
+      out[o + 1] = ((1 - Math.abs(2 * t - 1)) * 200) | 0;
+      out[o + 2] = ((1 - t) * 255) | 0;
+    } else {
+      out[o] = out[o + 1] = out[o + 2] = 128;
+    }
+  }
+  return out;
+}
+
+/* ---------------------------------------------------------------------------
+   Exponential moving average over the distance array
+   --------------------------------------------------------------------------- */
+class TemporalFilter {
+  constructor() { this.buf = null; this.ready = false; }
+  reset() { this.ready = false; }
+  apply(distances, strength) {
+    const alpha = 1 - strength;
+    if (!this.ready || !this.buf || this.buf.length !== distances.length) {
+      this.buf = Float32Array.from(distances);
+      this.ready = true;
+      return this.buf;
+    }
+    for (let i = 0; i < distances.length; i++) {
+      this.buf[i] = alpha * distances[i] + (1 - alpha) * this.buf[i];
+    }
+    return this.buf;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Plane fitting. Solves z = ax + by + c through the normal equations, which is
+   the same result as the numpy lstsq in filters.py for this 3-parameter fit.
+   --------------------------------------------------------------------------- */
+function fitPlaneLSQ(pts, count, padding = 1.2) {
+  if (count < 3) return null;
+  let Sxx = 0, Sxy = 0, Syy = 0, Sx = 0, Sy = 0, Sz = 0, Sxz = 0, Syz = 0;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (let i = 0, o = 0; i < count; i++, o += 3) {
+    const x = pts[o], y = pts[o + 1], z = pts[o + 2];
+    Sxx += x * x; Sxy += x * y; Syy += y * y;
+    Sx += x; Sy += y; Sz += z; Sxz += x * z; Syz += y * z;
+    if (x < minX) minX = x; if (x > maxX) maxX = x;
+    if (y < minY) minY = y; if (y > maxY) maxY = y;
+  }
+  const N = count;
+  // 3x3 solve by Cramer's rule
+  const m = [[Sxx, Sxy, Sx], [Sxy, Syy, Sy], [Sx, Sy, N]];
+  const v = [Sxz, Syz, Sz];
+  const det3 = (a) =>
+      a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1])
+    - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
+    + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
+  const D = det3(m);
+  if (Math.abs(D) < 1e-18) return null;
+  const sub = (col) => m.map((row, i) => row.map((val, j) => (j === col ? v[i] : val)));
+  const a = det3(sub(0)) / D, b = det3(sub(1)) / D, c = det3(sub(2)) / D;
+  if (!isFinite(a) || !isFinite(b) || !isFinite(c)) return null;
+
+  // RMSE of the point-to-plane distances
+  const denom = Math.sqrt(a * a + b * b + 1);
+  let sq = 0;
+  for (let i = 0, o = 0; i < count; i++, o += 3) {
+    const r = (a * pts[o] + b * pts[o + 1] - pts[o + 2] + c) / denom;
+    sq += r * r;
+  }
+  const rmseMm = Math.sqrt(sq / count) * 1000;
+
+  const cx = Sx / N, cy = Sy / N;
+  const size = Math.max(Math.max(maxX - minX, maxY - minY) * padding, 0.05);
+  return {
+    position: [cx, cy, a * cx + b * cy + c],
+    normal: [-a, -b, 1],
+    size,
+    rmseMm,
+  };
+}
+
+/* Deterministic PRNG so the same points always give the same plane. */
+function mulberry32(seed) {
+  let t = seed >>> 0;
+  return function () {
+    t = (t + 0x6D2B79F5) >>> 0;
+    let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function fitPlaneRANSAC(pts, count, threshold = 0.01, iterations = 100, padding = 1.2) {
+  if (count < 3) return null;
+  let sum = 0;
+  for (let i = 0; i < count * 3; i++) sum += pts[i];
+  const rand = mulberry32(Math.abs(Math.round(sum * 1e6)) % 2147483647);
+
+  let bestMask = null, bestCount = 0;
+  const mask = new Uint8Array(count);
+
+  for (let it = 0; it < iterations; it++) {
+    const i0 = (rand() * count) | 0, i1 = (rand() * count) | 0, i2 = (rand() * count) | 0;
+    if (i0 === i1 || i1 === i2 || i0 === i2) continue;
+    const ax = pts[i0 * 3], ay = pts[i0 * 3 + 1], az = pts[i0 * 3 + 2];
+    const v1x = pts[i1 * 3] - ax, v1y = pts[i1 * 3 + 1] - ay, v1z = pts[i1 * 3 + 2] - az;
+    const v2x = pts[i2 * 3] - ax, v2y = pts[i2 * 3 + 1] - ay, v2z = pts[i2 * 3 + 2] - az;
+    let nx = v1y * v2z - v1z * v2y;
+    let ny = v1z * v2x - v1x * v2z;
+    let nz = v1x * v2y - v1y * v2x;
+    const nlen = Math.hypot(nx, ny, nz);
+    if (nlen < 1e-10) continue;           // collinear sample
+    nx /= nlen; ny /= nlen; nz /= nlen;
+
+    let inliers = 0;
+    for (let i = 0, o = 0; i < count; i++, o += 3) {
+      const d = Math.abs((pts[o] - ax) * nx + (pts[o + 1] - ay) * ny + (pts[o + 2] - az) * nz);
+      const isIn = d < threshold ? 1 : 0;
+      mask[i] = isIn;
+      inliers += isIn;
+    }
+    if (inliers > bestCount) { bestCount = inliers; bestMask = mask.slice(); }
+  }
+
+  if (!bestMask || bestCount < 3) return null;
+  const inl = new Float32Array(bestCount * 3);
+  for (let i = 0, k = 0; i < count; i++) {
+    if (!bestMask[i]) continue;
+    inl[k * 3] = pts[i * 3]; inl[k * 3 + 1] = pts[i * 3 + 1]; inl[k * 3 + 2] = pts[i * 3 + 2];
+    k++;
+  }
+  const fit = fitPlaneLSQ(inl, bestCount, padding);
+  if (fit) fit.inliers = bestCount;
+  return fit;
+}
+
+/* ---------------------------------------------------------------------------
+   Map buffer: append-only point store with voxel decimation, backed by the same
+   typed arrays the GPU reads, so accumulating never reallocates.
+   --------------------------------------------------------------------------- */
+const MAP_CAPACITY = 520000;
+
+class MapBuffer {
+  constructor(cap = MAP_CAPACITY) {
+    this.cap = cap;
+    this.pos = new Float32Array(cap * 3);
+    this.col = new Uint8Array(cap * 3);
+    this.count = 0;
+    this.sinceDecimate = 0;
+    this._tmpPos = null;
+  }
+  clear() { this.count = 0; this.sinceDecimate = 0; }
+  add(pos, col, n) {
+    if (this.count + n > this.cap) this.decimate(0.01, this.cap - n);
+    const room = Math.min(n, this.cap - this.count);
+    if (room <= 0) return;
+    this.pos.set(pos.subarray(0, room * 3), this.count * 3);
+    this.col.set(col.subarray(0, room * 3), this.count * 3);
+    this.count += room;
+    this.sinceDecimate += room;
+  }
+  /* Keep one point per voxel, then trim the oldest if over budget. */
+  decimate(voxel, maxPoints) {
+    if (this.count === 0) return;
+    const seen = new Map();
+    const inv = 1 / voxel;
+    let w = 0;
+    for (let i = 0; i < this.count; i++) {
+      const o = i * 3;
+      const key = Math.floor(this.pos[o] * inv) + ',' +
+                  Math.floor(this.pos[o + 1] * inv) + ',' +
+                  Math.floor(this.pos[o + 2] * inv);
+      if (seen.has(key)) continue;
+      seen.set(key, 1);
+      const wo = w * 3;
+      this.pos[wo] = this.pos[o]; this.pos[wo + 1] = this.pos[o + 1]; this.pos[wo + 2] = this.pos[o + 2];
+      this.col[wo] = this.col[o]; this.col[wo + 1] = this.col[o + 1]; this.col[wo + 2] = this.col[o + 2];
+      w++;
+    }
+    if (w > maxPoints) {                       // drop oldest, keep the newest
+      const drop = w - maxPoints;
+      this.pos.copyWithin(0, drop * 3, w * 3);
+      this.col.copyWithin(0, drop * 3, w * 3);
+      w = maxPoints;
+    }
+    this.count = w;
+    this.sinceDecimate = 0;
+  }
+}
+
+/* =========================================================================
+   Scene — mirrors scene.py's hierarchy so the frames do the work:
+     breadboard
+       ├ imu   → mesh, sensor axes
+       └ tof   → mesh, sensor (yaw-corrected)
+                    ├ rays
+                    ├ live points
+                    └ fitted plane
+   ========================================================================= */
+const viewportEl = document.getElementById('viewport');
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setClearColor(0x070b11, 1);
+viewportEl.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x070b11, 2.2, 9.0);
+
+const camera = new THREE.PerspectiveCamera(35, 1, 0.001, 100);
+camera.up.set(0, 0, 1);                     // Z-up world, same as the viser scene
+
+scene.add(new THREE.AmbientLight(0xffffff, 1.35));
+const keyLight = new THREE.DirectionalLight(0xffffff, 1.1);
+keyLight.position.set(0.3, -0.4, 0.8);
+scene.add(keyLight);
+
+/* ---------------- camera controls (orbit / pan / dolly, Z-up) -------------- */
+// Framed so the boards sit low in view and the first ~0.6 m of cloud fills it.
+const HOME = { target: new THREE.Vector3(0, -0.0127, 0.30), theta: -1.92, phi: 1.19, radius: 1.15 };
+const cam = {
+  target: HOME.target.clone(),
+  theta: HOME.theta, phi: HOME.phi, radius: HOME.radius,
+  dTheta: 0, dPhi: 0, dRadius: 1, panX: 0, panY: 0,
+};
+
+function resetCamera() {
+  cam.target.copy(HOME.target);
+  cam.theta = HOME.theta; cam.phi = HOME.phi; cam.radius = HOME.radius;
+  cam.dTheta = cam.dPhi = cam.panX = cam.panY = 0; cam.dRadius = 1;
+}
+
+function updateCamera() {
+  cam.theta += cam.dTheta; cam.phi += cam.dPhi; cam.radius *= cam.dRadius;
+  cam.dTheta *= 0.72; cam.dPhi *= 0.72; cam.dRadius = 1 + (cam.dRadius - 1) * 0.72;
+  if (Math.abs(cam.dTheta) < 1e-6) cam.dTheta = 0;
+  if (Math.abs(cam.dPhi) < 1e-6) cam.dPhi = 0;
+
+  cam.phi = Math.min(Math.PI - 0.02, Math.max(0.02, cam.phi));
+  cam.radius = Math.min(20, Math.max(0.02, cam.radius));
+
+  const sp = Math.sin(cam.phi);
+  camera.position.set(
+    cam.target.x + cam.radius * sp * Math.cos(cam.theta),
+    cam.target.y + cam.radius * sp * Math.sin(cam.theta),
+    cam.target.z + cam.radius * Math.cos(cam.phi),
+  );
+  camera.lookAt(cam.target);
+}
+
+(function bindControls(el) {
+  const pointers = new Map();
+  let mode = null, lastX = 0, lastY = 0, pinchDist = 0;
+
+  const panBy = (dx, dy) => {
+    const dist = cam.radius * Math.tan((camera.fov / 2) * DEG) * 2 / el.clientHeight;
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0);
+    const up = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1);
+    cam.target.addScaledVector(right, -dx * dist).addScaledVector(up, dy * dist);
+  };
+
+  el.addEventListener('pointerdown', (e) => {
+    el.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1) {
+      mode = (e.button === 2 || e.button === 1 || e.shiftKey) ? 'pan' : 'orbit';
+      lastX = e.clientX; lastY = e.clientY;
+    } else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+      mode = 'pinch';
+    }
+  });
+
+  el.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (mode === 'pinch' && pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinchDist > 0) cam.radius *= pinchDist / Math.max(d, 1);
+      pinchDist = d;
+      return;
+    }
+    const dx = e.clientX - lastX, dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    if (mode === 'orbit') { cam.theta -= dx * 0.006; cam.phi -= dy * 0.006; }
+    else if (mode === 'pan') panBy(dx, dy);
+  });
+
+  const release = (e) => {
+    pointers.delete(e.pointerId);
+    if (pointers.size === 0) mode = null;
+    if (pointers.size === 1) { const p = [...pointers.values()][0]; lastX = p.x; lastY = p.y; mode = 'orbit'; }
+  };
+  el.addEventListener('pointerup', release);
+  el.addEventListener('pointercancel', release);
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+  el.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    cam.dRadius *= Math.exp(Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY), 50) * 0.0016);
+  }, { passive: false });
+})(renderer.domElement);
+
+function resize() {
+  const w = viewportEl.clientWidth, h = viewportEl.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / Math.max(h, 1);
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+
+/* ---------------- reference grid ---------------- */
+function buildGrid(size = 2, step = 0.2) {
+  const pos = [], col = [];
+  const faint = [0.10, 0.14, 0.19], axis = [0.20, 0.30, 0.42];
+  for (let i = -10; i <= 10; i++) {
+    const c = i === 0 ? axis : faint;
+    pos.push(-size, i * step, 0, size, i * step, 0);
+    pos.push(i * step, -size, 0, i * step, size, 0);
+    for (let k = 0; k < 4; k++) col.push(c[0], c[1], c[2]);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, fog: true }));
+}
+const gridObj = buildGrid();
+scene.add(gridObj);
+
+/* ---------------- boards ---------------- */
+function yawQuat(deg) {
+  return new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), deg * DEG);
+}
+
+function buildBoard(cfgBoard) {
+  const [w, l, h] = cfgBoard.dimensions;
+  const group = new THREE.Group();
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(w, l, h),
+    new THREE.MeshStandardMaterial({ color: cfgBoard.color, roughness: 0.85, metalness: 0.05 }),
+  );
+  group.add(mesh);
+  const edges = new THREE.LineSegments(
+    new THREE.EdgesGeometry(mesh.geometry),
+    new THREE.LineBasicMaterial({ color: 0x9fd0ff, transparent: true, opacity: 0.35 }),
+  );
+  group.add(edges);
+
+  const sensor = new THREE.Group();
+  sensor.position.fromArray(cfgBoard.sensorOffset);
+  sensor.quaternion.copy(yawQuat(cfgBoard.yawDeg));
+  sensor.add(new THREE.AxesHelper(0.012));
+  group.add(sensor);
+
+  return { group, mesh, edges, sensor };
+}
+
+const breadboard = new THREE.Group();
+scene.add(breadboard);
+
+const imu = buildBoard(CFG.IMU_BOARD);
+const tof = buildBoard(CFG.TOF_BOARD);
+breadboard.add(imu.group, tof.group);
+
+// Board centres sit at (sensor world position − sensor offset), as in viewer.py
+const imuBoardCenter = new THREE.Vector3().fromArray(CFG.IMU_BOARD.worldPosition)
+  .sub(new THREE.Vector3().fromArray(CFG.IMU_BOARD.sensorOffset));
+const tofBoardCenter = new THREE.Vector3().fromArray(CFG.TOF_BOARD.worldPosition)
+  .sub(new THREE.Vector3().fromArray(CFG.TOF_BOARD.sensorOffset));
+const imuSensorWorld = new THREE.Vector3().fromArray(CFG.IMU_BOARD.worldPosition);
+const imuToTofOffset = new THREE.Vector3().fromArray(CFG.TOF_BOARD.worldPosition)
+  .sub(new THREE.Vector3().fromArray(CFG.IMU_BOARD.worldPosition));
+imu.group.position.copy(imuBoardCenter);
+tof.group.position.copy(tofBoardCenter);
+
+const tofSensorYaw = yawQuat(CFG.TOF_BOARD.yawDeg);
+
+/* ---------------- zone rays, live points, plane ---------------- */
+const rayGeom = new THREE.BufferGeometry();
+rayGeom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+const rays = new THREE.LineSegments(
+  rayGeom,
+  new THREE.LineBasicMaterial({ color: 0x6496ff, transparent: true, opacity: 0.34, fog: false }),
+);
+rays.frustumCulled = false;
+tof.sensor.add(rays);
+
+function discTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.beginPath(); ctx.arc(32, 32, 30, 0, Math.PI * 2);
+  ctx.fillStyle = '#fff'; ctx.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}
+const disc = discTexture();
+
+function makePoints(capacity) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(capacity * 3), 3));
+  g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(capacity * 3), 3, true));
+  g.setDrawRange(0, 0);
+  const m = new THREE.PointsMaterial({
+    size: 0.005, sizeAttenuation: true, vertexColors: true,
+    map: disc, alphaTest: 0.5, transparent: false, fog: false,
+  });
+  const p = new THREE.Points(g, m);
+  p.frustumCulled = false;
+  return p;
+}
+
+const livePoints = makePoints(64);
+tof.sensor.add(livePoints);
+
+const mapBuffer = new MapBuffer();
+const mapPoints = new THREE.Points(new THREE.BufferGeometry(), livePoints.material.clone());
+mapPoints.geometry.setAttribute('position', new THREE.BufferAttribute(mapBuffer.pos, 3));
+mapPoints.geometry.setAttribute('color', new THREE.BufferAttribute(mapBuffer.col, 3, true));
+mapPoints.geometry.setDrawRange(0, 0);
+mapPoints.frustumCulled = false;
+mapPoints.visible = false;
+scene.add(mapPoints);
+
+const planeGroup = new THREE.Group();
+planeGroup.visible = false;
+const planeMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(1, 1),
+  new THREE.MeshBasicMaterial({
+    color: 0xffd166, transparent: true, opacity: 0.28,
+    side: THREE.DoubleSide, depthWrite: false,
+  }),
+);
+const planeEdge = new THREE.LineLoop(
+  new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(-0.5, -0.5, 0), new THREE.Vector3(0.5, -0.5, 0),
+    new THREE.Vector3(0.5, 0.5, 0), new THREE.Vector3(-0.5, 0.5, 0),
+  ]),
+  new THREE.LineBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.8 }),
+);
+planeGroup.add(planeMesh, planeEdge);
+tof.sensor.add(planeGroup);
+
+/* Rebuilds ray geometry when the resolution changes. */
+function allocateRays(n) {
+  rayGeom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 6), 3));
+  const cap = livePoints.geometry.getAttribute('position').count;
+  if (cap < n) {
+    livePoints.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    livePoints.geometry.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(n * 3), 3, true));
+  }
+}
+
+/* Ray endpoints, in sensor-local coordinates (see scene.update_zone_rays). */
+function updateRays(za, method, distances) {
+  const arr = rayGeom.getAttribute('position');
+  const minR = CFG.MIN_RANGE_MM / 1000, maxR = CFG.MAX_RANGE_MM / 1000;
+  const useST = method === 'st' && za.hasST;
+  for (let i = 0; i < za.n; i++) {
+    let dx, dy, dz;
+    if (useST) {
+      dx = za.stRayX[i]; dy = za.stRayY[i]; dz = za.stRayZ[i];
+      if (dz > 0) { dx /= dz; dy /= dz; dz = 1; }   // normalise to the z=1 convention
+    } else {
+      dx = za.tanX[i]; dy = za.tanY[i]; dz = 1;
+    }
+    const end = (distances && distances[i] >= CFG.MIN_RANGE_MM) ? distances[i] / 1000 : maxR;
+    const o = i * 6;
+    arr.array[o]     = minR * dx; arr.array[o + 1] = minR * dy; arr.array[o + 2] = minR * dz;
+    arr.array[o + 3] = end * dx;  arr.array[o + 4] = end * dy;  arr.array[o + 5] = end * dz;
+  }
+  arr.needsUpdate = true;
+  rayGeom.setDrawRange(0, za.n * 2);
+}
+
+/* =========================================================================
+   Serial link — Web Serial replacement for serial_reader.py
+   ========================================================================= */
+const els = {};
+for (const id of [
+  'strip','s-link','s-dot','s-fps','s-imu','s-range','s-valid','rail','rail-toggle',
+  'port-select','baud-select','btn-add','btn-connect','btn-disconnect','conn-hint','fw-note',
+  'matrix','matrix-note','r-seq','r-drop','r-render','sl-point','i-point','v-point',
+  'c-rays','c-clip','w-clip','c-grid','c-boards','s-coord','c-imurot','btn-reset-view',
+  'c-filter','i-strength','v-strength','sl-strength','c-plane','s-planemethod','sl-ransac',
+  'i-ransac','v-ransac','n-rmse','c-map','i-voxel','v-voxel','i-max','v-max','n-points',
+  'btn-clear-map','s-res','s-hz','btn-tare','btn-stream','log','log-wrap','log-head','log-caret',
+  'log-dot','gate','gate-start','gate-skip','gate-note','gate-lede',
+]) els[id] = document.getElementById(id);
+
+function log(msg, level = '') {
+  const t = new Date().toTimeString().slice(0, 8);
+  const row = document.createElement('div');
+  row.innerHTML = `<span class="t">${t}</span><span class="${level}"></span>`;
+  row.lastChild.textContent = msg;
+  els.log.appendChild(row);
+  while (els.log.childElementCount > 200) els.log.firstChild.remove();
+  els.log.scrollTop = els.log.scrollHeight;
+}
+
+const frame = {
+  distances: new Float32Array(64),
+  status: new Uint8Array(64),
+  quat: [1, 0, 0, 0],
+  res: 8,
+  seq: -1,
+  dropped: 0,
+  imuConnected: false,
+  hasData: false,
+  fps: 0,
+  _count: 0,
+  _last: performance.now(),
+};
+
+class SerialLink {
+  constructor() {
+    this.port = null; this.reader = null; this.loop = null;
+    this.connected = false; this.closing = false;
+  }
+
+  async connect(port, baud) {
+    this.port = port;
+    this.closing = false;
+    await port.open({ baudRate: baud, bufferSize: 16384 });
+    // Release DTR/RTS: the auto-reset circuit on most ESP32 boards holds the
+    // chip in reset (or in the bootloader) while these are asserted.
+    try { await port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch {}
+    this.connected = true;
+    setLinkState('connecting', 'Booting');
+    log(`Port open at ${baud} baud`, 'g');
+    this.loop = this._readLoop();
+    // The board reboots when the port opens, so give it a moment, then ask who it is.
+    setTimeout(() => this.send('?'), 1600);
+    setTimeout(() => {
+      if (this.connected && !frame.hasData && !identified) {
+        log('No reply from the board. Check the baud rate matches the firmware, or pick a different port.', 'w');
+        els['conn-hint'].textContent = 'Connected, but the board is not answering. Wrong port or baud?';
+      }
+    }, 3400);
+  }
+
+  async _readLoop() {
+    const dec = new TextDecoder();
+    let buf = '';
+    try {
+      while (this.port && this.port.readable && !this.closing) {
+        this.reader = this.port.readable.getReader();
+        try {
+          while (true) {
+            const { value, done } = await this.reader.read();
+            if (done) break;
+            buf += dec.decode(value, { stream: true });
+            let i;
+            while ((i = buf.indexOf('\n')) >= 0) {
+              const line = buf.slice(0, i).trim();
+              buf = buf.slice(i + 1);
+              if (line) handleLine(line);
+            }
+            if (buf.length > 16384) buf = '';   // resync after garbage
+          }
+        } finally {
+          try { this.reader.releaseLock(); } catch {}
+          this.reader = null;
+        }
+      }
+    } catch (err) {
+      if (!this.closing) {
+        log(`Link lost: ${err.message}`, 'e');
+        this.disconnect(true);
+      }
+    }
+  }
+
+  async send(cmd) {
+    if (!this.connected || !this.port?.writable) return;
+    try {
+      const w = this.port.writable.getWriter();
+      await w.write(new TextEncoder().encode(cmd + '\n'));
+      w.releaseLock();
+    } catch (err) {
+      log(`Could not send "${cmd}": ${err.message}`, 'e');
+    }
+  }
+
+  async disconnect(unexpected = false) {
+    if (!this.port) return;
+    this.closing = true;
+    this.connected = false;
+    try { await this.reader?.cancel(); } catch {}
+    try { await this.loop; } catch {}          // let the reader release its lock
+    try { await this.port.close(); } catch {}
+    this.port = null;
+    this.loop = null;
+    onDisconnected(unexpected);
+  }
+}
+
+const link = new SerialLink();
+let identified = false;
+
+function handleLine(line) {
+  if (line[0] !== '{') { log(line); return; }
+  let msg;
+  try { msg = JSON.parse(line); } catch { return; }
+
+  if (msg.distances && msg.status) {
+    ingestFrame(msg);
+    return;
+  }
+  if (msg.id) {
+    identified = true;
+    const fw = msg.v || '?';
+    els['fw-note'].textContent = `fw ${fw}`;
+    els['conn-hint'].textContent = `Board ready — ${msg.res}×${msg.res} zones at ${msg.hz} Hz` +
+      (msg.imu ? ', IMU present.' : ', no IMU found.');
+    log(`Board identified: firmware ${fw}, ${msg.res}×${msg.res} @ ${msg.hz}Hz, ` +
+        `IMU ${msg.imu ? 'yes' : 'no'}, ToF ${msg.tof ? 'yes' : 'no'}`, 'g');
+    if (fw !== VERSION) {
+      log(`Version mismatch: firmware ${fw}, viewer ${VERSION}. Consider reflashing.`, 'w');
+    }
+    els['s-res'].value = String(msg.res);
+    els['s-hz'].value = String(msg.hz);
+    setDeviceControlsEnabled(true);
+    els['btn-stream'].textContent = msg.streaming ? 'Pause stream' : 'Resume stream';
+    setLinkState('live', 'Connected');
+    return;
+  }
+  if (msg.error) { log(`Board error: ${msg.error}`, 'e'); return; }
+  if (msg.status) { log(`Board: ${msg.status}`); return; }
+}
+
+function ingestFrame(msg) {
+  const n = msg.distances.length;
+  const res = msg.res || Math.round(Math.sqrt(n));
+  if (res * res !== n || n !== msg.status.length) return;   // corrupt line, skip
+
+  if (res !== frame.res || frame.distances.length !== n) {
+    frame.res = res;
+    frame.distances = new Float32Array(n);
+    frame.status = new Uint8Array(n);
+    onResolutionChanged(res);
+  }
+  for (let i = 0; i < n; i++) {
+    const d = msg.distances[i];
+    frame.distances[i] = Number.isFinite(d) ? d : 0;
+    frame.status[i] = msg.status[i] & 0xff;
+  }
+
+  if (Array.isArray(msg.quat) && msg.quat.length === 4 && msg.quat.every(Number.isFinite)) {
+    frame.quat = msg.quat;
+    frame.imuConnected = true;
+  }
+
+  if (typeof msg.seq === 'number') {
+    if (frame.seq >= 0 && msg.seq > frame.seq + 1) frame.dropped += msg.seq - frame.seq - 1;
+    frame.seq = msg.seq;
+  }
+
+  frame.hasData = true;
+  frame._count++;
+  const now = performance.now();
+  const dt = now - frame._last;
+  if (dt >= 1000) {
+    frame.fps = (frame._count * 1000) / dt;
+    frame._count = 0;
+    frame._last = now;
+  }
+  needsProcess = true;
+  if (!identified) setLinkState('live', 'Streaming');
+}
+
+/* =========================================================================
+   Port picking
+   ========================================================================= */
+const USB_NAMES = {
+  '10c4:ea60': 'CP210x', '1a86:7523': 'CH340', '1a86:55d4': 'CH9102',
+  '0403:6001': 'FT232R', '303a:1001': 'ESP32-S3 USB', '303a:0002': 'ESP32 USB',
+};
+let knownPorts = [];
+
+function portLabel(port, index) {
+  const info = port.getInfo?.() || {};
+  if (info.usbVendorId == null) return `Serial port ${index + 1}`;
+  const hex = (v) => v.toString(16).padStart(4, '0');
+  const key = `${hex(info.usbVendorId)}:${hex(info.usbProductId)}`;
+  return `${USB_NAMES[key] ? USB_NAMES[key] + ' · ' : ''}${key}`;
+}
+
+async function refreshPorts(selectLast = false) {
+  if (!navigator.serial) return;
+  knownPorts = await navigator.serial.getPorts();
+  els['port-select'].innerHTML = '';
+  if (knownPorts.length === 0) {
+    const o = document.createElement('option');
+    o.textContent = 'No ports yet — use Add port';
+    o.value = '';
+    els['port-select'].appendChild(o);
+  } else {
+    knownPorts.forEach((p, i) => {
+      const o = document.createElement('option');
+      o.value = String(i);
+      o.textContent = portLabel(p, i);
+      els['port-select'].appendChild(o);
+    });
+    if (selectLast) els['port-select'].value = String(knownPorts.length - 1);
+  }
+  els['btn-connect'].disabled = knownPorts.length === 0 || link.connected;
+}
+
+async function pickPort() {
+  try {
+    await navigator.serial.requestPort();
+    await refreshPorts(true);
+    return true;
+  } catch {
+    return false;   // user dismissed the picker
+  }
+}
+
+async function connectSelected() {
+  const idx = parseInt(els['port-select'].value, 10);
+  const port = knownPorts[idx];
+  if (!port) { log('Choose a port first.', 'w'); return; }
+  identified = false;
+  frame.hasData = false;
+  frame.seq = -1;
+  frame.dropped = 0;
+  els['btn-connect'].disabled = true;
+  try {
+    await link.connect(port, parseInt(els['baud-select'].value, 10));
+    els['btn-disconnect'].disabled = false;
+    els['port-select'].disabled = true;
+    els['baud-select'].disabled = true;
+    lastPortRef = port;
+    autoReconnect = false;
+    simulate = false;
+  } catch (err) {
+    log(`Could not open the port: ${err.message}`, 'e');
+    els['conn-hint'].textContent = 'Could not open that port. Close any other serial monitor and try again.';
+    els['btn-connect'].disabled = false;
+    setLinkState('idle', 'Idle');
+  }
+}
+
+function onDisconnected(unexpected = false) {
+  autoReconnect = unexpected;
+  identified = false;
+  frame.hasData = false;
+  frame.imuConnected = false;
+  frame.fps = 0;
+  setLinkState('idle', 'Disconnected');
+  setDeviceControlsEnabled(false);
+  els['btn-connect'].disabled = knownPorts.length === 0;
+  els['btn-disconnect'].disabled = true;
+  els['port-select'].disabled = false;
+  els['baud-select'].disabled = false;
+  els['fw-note'].textContent = '—';
+  log('Disconnected');
+}
+
+function setLinkState(state, label) {
+  els['s-link'].className = 'v ' + (state === 'live' ? 'ok' : state === 'error' ? 'bad' : 'idle');
+  els['s-dot'].className = 'dot ' + (state === 'live' ? 'live' : state === 'error' ? 'err' : '');
+  els['s-link'].lastChild.textContent = label;
+  els['log-dot'].className = 'dot ' + (state === 'live' ? 'live' : '');
+}
+
+function setDeviceControlsEnabled(on) {
+  for (const id of ['s-res', 's-hz', 'btn-tare', 'btn-stream']) els[id].disabled = !on;
+}
+
+let lastPortRef = null;      // the port we were last connected to
+let autoReconnect = false;   // only after an unexpected loss, never after a manual disconnect
+
+if (navigator.serial) {
+  navigator.serial.addEventListener('connect', async (e) => {
+    await refreshPorts();
+    log('USB device attached');
+    if (autoReconnect && lastPortRef === e.target && !link.connected) {
+      log('Board is back — reconnecting');
+      const i = knownPorts.indexOf(lastPortRef);
+      if (i >= 0) {
+        els['port-select'].value = String(i);
+        setTimeout(connectSelected, 1200);   // give the board time to boot
+      }
+    }
+  });
+  navigator.serial.addEventListener('disconnect', (e) => {
+    refreshPorts();
+    if (link.port === e.target) { log('Board unplugged', 'w'); link.disconnect(true); }
+  });
+}
+
+/* =========================================================================
+   Viewer state + per-frame processing (the loop from viewer.py)
+   ========================================================================= */
+let za = computeZoneAngles(8);
+let scratch = allocScratch(64);
+let needsProcess = true;
+let simulate = false;
+let lastRayKey = '';
+const tfilter = new TemporalFilter();
+const qYawBack = yawQuat(-90);          // IMU is mounted 90° CCW from the ToF sensor
+const qCorrected = new THREE.Quaternion();
+const vTmp = new THREE.Vector3();
+
+function allocScratch(n) {
+  return {
+    n,
+    pts: new Float32Array(n * 3),
+    cols: new Uint8Array(n * 3),
+    vp: new Float32Array(n * 3),
+    vc: new Uint8Array(n * 3),
+    world: new Float32Array(n * 3),
+  };
+}
+
+function onResolutionChanged(res) {
+  za = computeZoneAngles(res);
+  scratch = allocScratch(res * res);
+  allocateRays(res * res);
+  lastRayKey = '';
+  tfilter.reset();
+  els['matrix-note'].textContent = `${res} × ${res}`;
+  const stOpt = els['s-coord'].querySelector('option[value="st"]');
+  stOpt.disabled = !za.hasST;
+  stOpt.textContent = za.hasST ? 'ST lookup table' : 'ST lookup table (8×8 only)';
+  if (!za.hasST && els['s-coord'].value === 'st') els['s-coord'].value = 'uniform';
+  for (const opt of els['s-hz'].options) opt.disabled = (res === 8 && +opt.value > 15);
+  log(`Resolution is now ${res}×${res}`);
+}
+
+/* Read the controls once per processed frame, like viser's .value lookups. */
+function readUI() {
+  return {
+    pointSize: +els['i-point'].value / 1000,
+    showRays: els['c-rays'].checked,
+    clipRays: els['c-clip'].checked && els['c-rays'].checked,
+    showGrid: els['c-grid'].checked,
+    showBoards: els['c-boards'].checked,
+    method: els['s-coord'].value,
+    applyIMU: els['c-imurot'].checked,
+    filter: els['c-filter'].checked,
+    strength: +els['i-strength'].value,
+    fitPlane: els['c-plane'].checked,
+    planeMethod: els['s-planemethod'].value,
+    ransacMm: +els['i-ransac'].value,
+    mapping: els['c-map'].checked,
+    voxelMm: +els['i-voxel'].value,
+    maxPoints: +els['i-max'].value * 1000,
+  };
+}
+
+/* Board frames follow the IMU; the sensor frames hang off them unchanged. */
+function updateBoardTransforms(applyRot) {
+  if (applyRot) {
+    imu.group.quaternion.copy(qCorrected);
+    vTmp.fromArray(CFG.IMU_BOARD.sensorOffset).negate().applyQuaternion(qCorrected);
+    imu.group.position.copy(imuSensorWorld).add(vTmp);
+
+    const tofSensorPos = imuToTofOffset.clone().applyQuaternion(qCorrected).add(imuSensorWorld);
+    tof.group.quaternion.copy(qCorrected);
+    vTmp.fromArray(CFG.TOF_BOARD.sensorOffset).negate().applyQuaternion(qCorrected);
+    tof.group.position.copy(tofSensorPos).add(vTmp);
+  } else {
+    imu.group.quaternion.identity();
+    imu.group.position.copy(imuBoardCenter);
+    tof.group.quaternion.identity();
+    tof.group.position.copy(tofBoardCenter);
+  }
+}
+
+function flagRange(attr, startVerts, countVerts, full) {
+  if (!full && typeof attr.addUpdateRange === 'function') {
+    attr.clearUpdateRanges();
+    attr.addUpdateRange(startVerts * 3, countVerts * 3);
+  } else if (typeof attr.clearUpdateRanges === 'function') {
+    attr.clearUpdateRanges();
+  }
+  attr.needsUpdate = true;
+}
+
+function processFrame() {
+  const ui = readUI();
+
+  gridObj.visible = ui.showGrid;
+  imu.group.visible = ui.showBoards;
+  tof.mesh.visible = ui.showBoards;
+  tof.edges.visible = ui.showBoards;
+  livePoints.material.size = ui.pointSize;
+  mapPoints.material.size = ui.pointSize;
+  rays.visible = ui.showRays;
+  livePoints.visible = !ui.mapping;
+  mapPoints.visible = ui.mapping;
+
+  const distances = ui.filter ? tfilter.apply(frame.distances, ui.strength) : frame.distances;
+  const status = frame.status;
+  const n = za.n;
+
+  // IMU orientation, corrected into the ToF sensor's frame
+  const applyRot = ui.applyIMU && frame.imuConnected;
+  qCorrected.set(frame.quat[1], frame.quat[2], frame.quat[3], frame.quat[0]).multiply(qYawBack);
+  updateBoardTransforms(applyRot);
+
+  els['s-imu'].textContent = frame.imuConnected ? 'Tracking' : 'Not found';
+  els['s-imu'].className = 'v ' + (frame.imuConnected ? 'ok' : 'idle');
+
+  // Zone rays
+  const rayKey = `${ui.method}|${ui.clipRays}|${n}|${ui.clipRays ? frame.seq : 0}`;
+  if (ui.showRays && rayKey !== lastRayKey) {
+    updateRays(za, ui.method, ui.clipRays ? distances : null);
+    lastRayKey = rayKey;
+  }
+
+  distancesToPoints(distances, za, ui.method, scratch.pts);
+  computeColors(distances, status, scratch.cols);
+
+  // Keep only the zones the sensor reported as valid
+  let count = 0, minD = Infinity, maxD = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const d = distances[i];
+    if (status[i] !== 5 || d < CFG.MIN_RANGE_MM) continue;
+    const s = i * 3, o = count * 3;
+    scratch.vp[o] = scratch.pts[s]; scratch.vp[o + 1] = scratch.pts[s + 1]; scratch.vp[o + 2] = scratch.pts[s + 2];
+    scratch.vc[o] = scratch.cols[s]; scratch.vc[o + 1] = scratch.cols[s + 1]; scratch.vc[o + 2] = scratch.cols[s + 2];
+    if (d < minD) minD = d;
+    if (d > maxD) maxD = d;
+    count++;
+  }
+
+  els['s-valid'].textContent = frame.hasData ? `${count}/${n}` : '—';
+  els['s-range'].textContent = count ? `${minD.toFixed(0)}–${maxD.toFixed(0)}` : '—';
+
+  if (ui.mapping) {
+    if (count) {
+      // Sensor-local → world, using the transform the scene is actually drawing
+      tof.sensor.updateWorldMatrix(true, false);
+      const m = tof.sensor.matrixWorld.elements;
+      for (let i = 0, o = 0; i < count; i++, o += 3) {
+        const x = scratch.vp[o], y = scratch.vp[o + 1], z = scratch.vp[o + 2];
+        scratch.world[o]     = m[0] * x + m[4] * y + m[8]  * z + m[12];
+        scratch.world[o + 1] = m[1] * x + m[5] * y + m[9]  * z + m[13];
+        scratch.world[o + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
+      }
+      const start = mapBuffer.count;
+      mapBuffer.add(scratch.world, scratch.vc, count);
+      const grew = mapBuffer.count - start;
+
+      let full = false;
+      if (mapBuffer.sinceDecimate > CFG.DOWNSAMPLE_POINT_THRESHOLD || mapBuffer.count > ui.maxPoints) {
+        mapBuffer.decimate(ui.voxelMm / 1000, ui.maxPoints);
+        full = true;
+      }
+      const pAttr = mapPoints.geometry.getAttribute('position');
+      const cAttr = mapPoints.geometry.getAttribute('color');
+      flagRange(pAttr, start, grew, full);
+      flagRange(cAttr, start, grew, full);
+    }
+    mapPoints.geometry.setDrawRange(0, mapBuffer.count);
+    els['n-points'].textContent = `${mapBuffer.count.toLocaleString()} pts`;
+  } else {
+    const pAttr = livePoints.geometry.getAttribute('position');
+    const cAttr = livePoints.geometry.getAttribute('color');
+    pAttr.array.set(scratch.vp.subarray(0, count * 3));
+    cAttr.array.set(scratch.vc.subarray(0, count * 3));
+    flagRange(pAttr, 0, count, true);
+    flagRange(cAttr, 0, count, true);
+    livePoints.geometry.setDrawRange(0, count);
+  }
+
+  // Plane fit, in sensor-local coordinates so it rides with the sensor frame
+  if (ui.fitPlane && count >= 3) {
+    const fit = ui.planeMethod === 'ransac'
+      ? fitPlaneRANSAC(scratch.vp, count, ui.ransacMm / 1000)
+      : fitPlaneLSQ(scratch.vp, count);
+    if (fit) {
+      planeGroup.visible = true;
+      planeGroup.position.fromArray(fit.position);
+      planeGroup.quaternion.setFromUnitVectors(
+        new THREE.Vector3(0, 0, 1),
+        new THREE.Vector3().fromArray(fit.normal).normalize(),
+      );
+      planeGroup.scale.set(fit.size, fit.size, 1);
+      els['n-rmse'].textContent = `rmse ${fit.rmseMm.toFixed(2)} mm`;
+    } else {
+      planeGroup.visible = false;
+      els['n-rmse'].textContent = 'no fit';
+    }
+  } else {
+    planeGroup.visible = false;
+    if (!ui.fitPlane) els['n-rmse'].textContent = '—';
+  }
+
+  drawMatrix(distances, status, n);
+
+  els['s-fps'].firstChild.textContent = frame.fps.toFixed(1);
+  els['r-seq'].textContent = frame.seq < 0 ? '—' : frame.seq.toLocaleString();
+  els['r-drop'].textContent = frame.dropped.toLocaleString();
+}
+
+/* ---------------- the 8×8 grid, drawn as itself ---------------- */
+const mctx = els['matrix'].getContext('2d');
+function drawMatrix(distances, status, n) {
+  const res = Math.round(Math.sqrt(n));
+  const size = els['matrix'].width;
+  const cell = size / res;
+  const span = CFG.MAX_RANGE_MM - CFG.MIN_RANGE_MM;
+  mctx.clearRect(0, 0, size, size);
+  for (let i = 0; i < n; i++) {
+    const row = (i / res) | 0, col = i % res;
+    const x = col * cell, y = row * cell;
+    const d = distances[i];
+    if (status[i] === 5 && d >= CFG.MIN_RANGE_MM) {
+      const t = Math.min(1, Math.max(0, (d - CFG.MIN_RANGE_MM) / span));
+      mctx.fillStyle = `rgb(${(t * 255) | 0},${((1 - Math.abs(2 * t - 1)) * 200) | 0},${((1 - t) * 255) | 0})`;
+      mctx.fillRect(x + 1, y + 1, cell - 2, cell - 2);
+    } else {
+      mctx.fillStyle = '#131b26';
+      mctx.fillRect(x + 1, y + 1, cell - 2, cell - 2);
+      mctx.strokeStyle = '#1f2b3a';
+      mctx.lineWidth = 1.5;
+      mctx.beginPath();
+      mctx.moveTo(x + 6, y + 6); mctx.lineTo(x + cell - 6, y + cell - 6);
+      mctx.stroke();
+    }
+  }
+  // zone 0 marker, so the array's orientation is never in doubt
+  mctx.fillStyle = 'rgba(255,255,255,.55)';
+  mctx.fillRect(2, 2, 4, 4);
+}
+
+/* ---------------- synthetic data, for checking the viewer without hardware -- */
+let simLast = 0;
+function simulateFrame(now) {
+  if (now - simLast < 66) return;      // ~15 Hz, same as the 8×8 sensor
+  simLast = now;
+  const n = za.n, res = za.res;
+  if (frame.distances.length !== n) {
+    frame.distances = new Float32Array(n);
+    frame.status = new Uint8Array(n);
+  }
+  const t = now / 1000;
+  for (let i = 0; i < n; i++) {
+    const row = (i / res) | 0, col = i % res;
+    // A wall about 60 cm away, tilted, with a bump wandering across it
+    const tilt = (col - (res - 1) / 2) * 12 + (row - (res - 1) / 2) * 5;
+    const bx = ((res - 1) / 2) + Math.sin(t * 0.7) * 2.2;
+    const by = ((res - 1) / 2) + Math.cos(t * 0.5) * 2.2;
+    const bump = 140 * Math.exp(-(((col - bx) ** 2 + (row - by) ** 2) / 3.2));
+    frame.distances[i] = 600 + tilt - bump + (Math.random() - 0.5) * 8;
+    frame.status[i] = (Math.random() < 0.03) ? 4 : 5;   // occasional invalid zone
+  }
+  frame.hasData = true;
+  frame.seq++;
+  frame.fps = 15;
+  needsProcess = true;
+}
+
+/* ---------------- render loop ---------------- */
+let renderFrames = 0, renderLast = performance.now();
+function animate(now) {
+  requestAnimationFrame(animate);
+  if (simulate) simulateFrame(now);
+  if (needsProcess) { processFrame(); needsProcess = false; }
+  updateCamera();
+  renderer.render(scene, camera);
+
+  renderFrames++;
+  if (now - renderLast >= 1000) {
+    els['r-render'].textContent = `${Math.round((renderFrames * 1000) / (now - renderLast))} fps`;
+    renderFrames = 0; renderLast = now;
+  }
+}
+
+/* =========================================================================
+   Controls
+   ========================================================================= */
+const setSwitchEnabled = (wrapId, inputId, on) => {
+  els[wrapId].classList.toggle('off', !on);
+  els[inputId].disabled = !on;
+  if (!on) els[inputId].checked = false;
+};
+
+els['rail'].addEventListener('input', () => { needsProcess = true; });
+els['rail'].addEventListener('change', () => { needsProcess = true; });
+
+els['i-point'].addEventListener('input', (e) => els['v-point'].textContent = `${(+e.target.value).toFixed(1)} mm`);
+els['i-strength'].addEventListener('input', (e) => els['v-strength'].textContent = (+e.target.value).toFixed(2));
+els['i-ransac'].addEventListener('input', (e) => els['v-ransac'].textContent = `${e.target.value} mm`);
+els['i-voxel'].addEventListener('input', (e) => els['v-voxel'].textContent = `${e.target.value} mm`);
+els['i-max'].addEventListener('input', (e) => els['v-max'].textContent = `${e.target.value} k`);
+
+els['c-rays'].addEventListener('change', (e) => {
+  setSwitchEnabled('w-clip', 'c-clip', e.target.checked);
+  lastRayKey = '';
+});
+els['c-clip'].addEventListener('change', () => { lastRayKey = ''; });
+els['s-coord'].addEventListener('change', () => { lastRayKey = ''; });
+
+els['c-filter'].addEventListener('change', (e) => {
+  els['i-strength'].disabled = !e.target.checked;
+  els['sl-strength'].classList.toggle('off', !e.target.checked);
+  if (!e.target.checked) tfilter.reset();
+});
+
+function syncPlaneControls() {
+  const on = els['c-plane'].checked;
+  els['s-planemethod'].disabled = !on;
+  const ransac = on && els['s-planemethod'].value === 'ransac';
+  els['sl-ransac'].hidden = !ransac;
+  els['sl-ransac'].classList.toggle('off', !ransac);
+  els['i-ransac'].disabled = !ransac;
+  if (!on) els['n-rmse'].textContent = '—';
+}
+els['c-plane'].addEventListener('change', syncPlaneControls);
+els['s-planemethod'].addEventListener('change', syncPlaneControls);
+
+function clearMap() {
+  mapBuffer.clear();
+  mapPoints.geometry.setDrawRange(0, 0);
+  els['n-points'].textContent = '0 pts';
+  needsProcess = true;
+}
+els['btn-clear-map'].addEventListener('click', clearMap);
+els['c-map'].addEventListener('change', (e) => {
+  if (!e.target.checked) clearMap();
+  else if (!frame.imuConnected) log('Mapping without an IMU: every frame lands in the same place.', 'w');
+});
+
+els['btn-reset-view'].addEventListener('click', resetCamera);
+addEventListener('keydown', (e) => {
+  if (e.target.matches('input,select,button')) return;
+  if (e.key === 'r' || e.key === 'R') resetCamera();
+});
+
+els['rail-toggle'].addEventListener('click', () => {
+  els['rail'].classList.toggle('hidden');
+  setTimeout(resize, 240);
+});
+els['log-head'].addEventListener('click', () => {
+  const hidden = els['log'].classList.toggle('collapsed');
+  els['log-caret'].textContent = hidden ? 'SHOW' : 'HIDE';
+});
+
+/* device commands */
+els['s-res'].addEventListener('change', (e) => link.send('r' + e.target.value));
+els['s-hz'].addEventListener('change', (e) => link.send('f' + e.target.value));
+els['btn-tare'].addEventListener('click', () => { link.send('t'); log('Tare sent — current orientation is the new zero'); });
+els['btn-stream'].addEventListener('click', () => {
+  const pausing = els['btn-stream'].textContent.startsWith('Pause');
+  link.send(pausing ? 's0' : 's1');
+  els['btn-stream'].textContent = pausing ? 'Resume stream' : 'Pause stream';
+});
+
+/* connection */
+els['btn-add'].addEventListener('click', pickPort);
+els['btn-connect'].addEventListener('click', connectSelected);
+els['btn-disconnect'].addEventListener('click', () => link.disconnect(false));
+
+/* =========================================================================
+   Boot
+   ========================================================================= */
+function dismissGate() {
+  els['gate'].hidden = true;
+  for (const id of ['strip', 'rail', 'rail-toggle', 'log-wrap']) els[id].hidden = false;
+  resize();
+  needsProcess = true;
+}
+
+els['gate-start'].addEventListener('click', async () => {
+  const picked = await pickPort();
+  if (!picked) return;
+  dismissGate();
+  await connectSelected();
+});
+els['gate-skip'].addEventListener('click', () => {
+  dismissGate();
+  simulate = true;
+  setLinkState('idle', 'Simulated');
+  log('Showing synthetic data — nothing is connected. Pick a port when your board is ready.', 'w');
+});
+
+if (!navigator.serial) {
+  els['gate-lede'].textContent =
+    'This viewer talks to the board with Web Serial, which this browser does not expose.';
+  els['gate-steps'].innerHTML =
+    '<li>Open the page in Chrome, Edge or Opera on desktop.</li>' +
+    '<li>Serve it over https or from localhost — Web Serial is blocked on insecure origins.</li>' +
+    '<li>Reload, then choose your port.</li>';
+  els['gate-start'].disabled = true;
+  els['gate-start'].textContent = 'Web Serial unavailable';
+} else {
+  refreshPorts();
+  if (location.protocol === 'file:') {
+    els['gate-note'].textContent =
+      'Opened from a file:// path. If the port picker does nothing, serve the folder instead: python3 -m http.server 8000';
+  }
+}
+
+// Initial geometry + first paint
+allocateRays(za.n);
+updateRays(za, 'uniform', null);
+drawMatrix(frame.distances, frame.status, za.n);
+els['v-point'].textContent = '5.0 mm';
+resize();
+resetCamera();
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
